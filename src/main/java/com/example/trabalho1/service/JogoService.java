@@ -66,6 +66,18 @@ public class JogoService {
         return toResponse(buscarEntidadePorId(id));
     }
 
+    /**
+     * Converte jogos já carregados (com desenvolvedora e categorias) em respostas com nota média, preservando a
+     * ordem e buscando as notas em uma única consulta.
+     */
+    @Transactional(readOnly = true)
+    public List<JogoResponseDTO> paraRespostas(List<Jogo> jogos) {
+        Map<Long, ResumoNota> notas = buscarNotas(jogos);
+        return jogos.stream()
+                .map(jogo -> toResponse(jogo, notas.get(jogo.getId())))
+                .toList();
+    }
+
     @Transactional
     public JogoResponseDTO atualizar(Long id, JogoRequestDTO dto) {
         Jogo jogo = buscarEntidadePorId(id);

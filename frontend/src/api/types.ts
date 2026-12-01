@@ -54,6 +54,16 @@ export interface Avaliacao {
   dataAvaliacao: string
 }
 
+export interface Recomendacao {
+  jogo: Jogo
+  /** Texto gerado pela IA explicando a indicação. */
+  justificativa: string | null
+}
+
+export interface Recomendacoes {
+  recomendacoes: Recomendacao[]
+}
+
 export interface PageResponse<T> {
   content: T[]
   page: { size: number; number: number; totalElements: number; totalPages: number }

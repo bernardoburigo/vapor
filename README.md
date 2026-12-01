@@ -1,8 +1,8 @@
 # VAPOR
 
-API REST da plataforma de distribuição digital de jogos VAPOR, inspirada na Steam. Jogadores se cadastram, exploram um catálogo de jogos organizado por categorias e desenvolvedoras e avaliam o que jogaram; cada jogo acumula uma nota média pública.
+API REST da plataforma de distribuição digital de jogos VAPOR, inspirada na Steam. Jogadores se cadastram, exploram um catálogo de jogos organizado por categorias e desenvolvedoras e avaliam o que jogaram; cada jogo acumula uma nota média pública. A partir das próprias avaliações, o usuário também pode pedir [indicações de jogos geradas por IA](#indicações-por-ia).
 
-Stack: Java 21, Spring Boot 4, Spring Data JPA, Spring Security com JWT, PostgreSQL, Flyway, Lombok e Swagger (springdoc).
+Stack: Java 21, Spring Boot 4, Spring Data JPA, Spring Security com JWT, PostgreSQL, Flyway, Lombok, Swagger (springdoc) e LangChain4j (OpenAI ou compatível).
 
 O planejamento e a modelagem estão em [docs/01-planejamento-e-modelagem.md](docs/01-planejamento-e-modelagem.md).
 ## Pré-requisitos
@@ -85,6 +85,7 @@ O usuário é recarregado do banco a cada requisição, então um usuário remov
 | Ler jogos, categorias, desenvolvedoras e avaliações (`GET`) | ✅ | ✅ | ✅ |
 | Criar, alterar e remover jogos, categorias e desenvolvedoras | ❌ | ❌ | ✅ |
 | Avaliar um jogo (`POST /api/avaliacoes`) | ❌ | ✅ | ✅ |
+| Pedir indicações por IA (`GET /api/ia/recomendacoes`) | ❌ | ✅ | ✅ |
 | Alterar ou remover uma avaliação | ❌ | só as próprias | qualquer uma |
 | Ver ou alterar um usuário (`GET`/`PUT /api/usuarios/{id}`) | ❌ | só o próprio | qualquer um |
 | Listar ou remover usuários (`GET /api/usuarios`, `DELETE`) | ❌ | ❌ | ✅ |
@@ -102,6 +103,7 @@ Base: `http://localhost:8081/api`. A documentação completa, com exemplos e tod
 | Categorias | `POST`/`GET /categorias` (filtro `?nome=`), `GET`/`PUT`/`DELETE /categorias/{id}` |
 | Jogos | `POST /jogos`, `GET /jogos` (paginado; filtros `?categoriaId=`, `?desenvolvedoraId=` e `?titulo=`, combináveis), `GET`/`PUT`/`DELETE /jogos/{id}` |
 | Avaliações | `POST`/`GET /avaliacoes` (filtros `?jogoId=` e `?usuarioId=`), `GET`/`PUT`/`DELETE /avaliacoes/{id}` |
+| IA | `GET /ia/recomendacoes` (`?quantidade=` de 1 a 10; padrão 5) |
 
 Regras de negócio:
 
@@ -111,9 +113,72 @@ Regras de negócio:
 - Não é possível remover (**409**) uma desenvolvedora ou categoria que tenha jogos, um jogo que tenha avaliações, nem um usuário que tenha avaliações.
 - Nomes de desenvolvedoras e de categorias são únicos, sem diferenciar maiúsculas de minúsculas. E-mails são guardados em minúsculas.
 
+## Indicações por IA
+
+`GET /api/ia/recomendacoes` pede a um modelo de linguagem jogos para o usuário do token. A IA recebe as notas e os comentários das avaliações dele, junto com os dados dos jogos avaliados, e escolhe entre os jogos do catálogo que ele ainda não avaliou: procura os parecidos com os que agradaram (nota 4 ou 5) e evita os parecidos com os que desagradaram (nota 1 ou 2), usando o texto do comentário para entender o motivo. Na loja, a mesma função está na tela **Para você**.
+
+### Como configurar
+
+Defina a chave da OpenAI antes de subir a API:
+
+```bash
+OPENAI_API_KEY=sua-chave ./mvnw spring-boot:run
+```
+
+Ou use um modelo local pelo [Ollama](https://ollama.com), que expõe uma API compatível:
+
+```bash
+APP_IA_BASE_URL=http://localhost:11434/v1 APP_IA_MODEL_NAME=llama3 ./mvnw spring-boot:run
+```
+
+Sem chave, a aplicação sobe e funciona normalmente; apenas este endpoint responde **503**.
+
+### Exemplo de resposta
+
+```bash
+curl "http://localhost:8081/api/ia/recomendacoes?quantidade=3" -H "Authorization: Bearer $TOKEN_USER"
+```
+
+```json
+{
+  "recomendacoes": [
+    {
+      "jogo": { "id": 10, "titulo": "Celeste", "notaMedia": 5.0, "totalAvaliacoes": 2 },
+      "justificativa": "Você elogiou a dificuldade justa de outro jogo; este segue a mesma linha."
+    }
+  ]
+}
+```
+
+(`jogo` traz os mesmos campos de `GET /api/jogos/{id}`; o texto da justificativa é gerado pela IA.)
+
+| Status | Quando |
+|---|---|
+| 200 | Indicações geradas. A lista vem vazia se não houver jogo a indicar |
+| 400 | `quantidade` fora de 1 a 10 |
+| 401 | Token ausente ou inválido |
+| 422 | O usuário ainda não avaliou nenhum jogo (a IA não é chamada) |
+| 503 | IA indisponível, chave inválida, cota esgotada ou resposta em formato inesperado |
+
+### Como funciona
+
+`IAController` → `RecomendacaoService` → `RecomendacaoAIAssistant` → `ChatModel` (LangChain4j)
+
+| Peça | Papel |
+|---|---|
+| `config/OpenAiConfig` | Cria o `ChatModel` a partir das propriedades `app.ia.*` |
+| `resources/prompts/recomendar-jogos.st` | Template do prompt, com as regras de como interpretar notas e comentários |
+| `ai/` | Interface do assistente, a implementação que preenche o template e os formatos enviados e recebidos |
+| `service/RecomendacaoService` | Monta o histórico e os candidatos, chama a IA e confere a resposta |
+
+- A resposta da IA não é confiada: ids que não estejam entre os candidatos (inventados ou já avaliados) e repetidos são descartados.
+- São enviadas no máximo as 50 avaliações mais recentes e 100 jogos candidatos (em ordem alfabética).
+- Nome e e-mail do usuário não são enviados à IA. Os comentários das avaliações são, e aparecem no console enquanto `APP_IA_LOG` estiver ligado.
+- Os testes usam um modelo simulado: não precisam de chave nem geram custo.
+
 ## Testando pelo Swagger (passo a passo)
 
-O Swagger UI fica em http://localhost:8081/swagger-ui/index.html e documenta os 26 endpoints, agrupados por recurso (Jogos, Categorias, Desenvolvedoras, Avaliações e Usuários). Um **cadeado** ao lado do endpoint indica que ele exige token; sem cadeado, o endpoint é público.
+O Swagger UI fica em http://localhost:8081/swagger-ui/index.html e documenta os 27 endpoints, agrupados por recurso (Jogos, Categorias, Desenvolvedoras, Avaliações, Usuários e IA). Um **cadeado** ao lado do endpoint indica que ele exige token; sem cadeado, o endpoint é público.
 
 1. **Endpoint público.** Abra `GET /api/jogos`, clique em **Try it out** e depois em **Execute**. Os valores padrão (`page=0`, `size=20`, `sort=titulo,ASC`) já funcionam. Os filtros (`categoriaId`, `desenvolvedoraId`, `titulo`) começam vazios.
 2. **Login.** Abra `POST /api/usuarios/login` e clique em **Try it out**. No seletor **Examples**, acima do corpo, escolha `ADMIN (demonstração)` ou `USER (demonstração)` e clique em **Execute**. Copie o valor de `token` da resposta, sem as aspas.
@@ -293,7 +358,7 @@ Endereços com a aplicação no ar (porta padrão `8081`):
 ./mvnw test
 ```
 
-A suíte cobre as regras de negócio dos services (com mocks), os controllers de ponta a ponta contra o PostgreSQL real (com rollback ao final de cada teste), a segurança (401, 403, token expirado, adulterado, usuário removido, dono ou ADMIN) e a documentação OpenAPI.
+A suíte cobre as regras de negócio dos services (com mocks), os controllers de ponta a ponta contra o PostgreSQL real (com rollback ao final de cada teste), a segurança (401, 403, token expirado, adulterado, usuário removido, dono ou ADMIN), as indicações por IA (com o modelo simulado) e a documentação OpenAPI.
 
 ## Estrutura de pastas
 
@@ -306,7 +371,8 @@ A suíte cobre as regras de negócio dos services (com mocks), os controllers de
 └── src
     ├── main
     │   ├── java/com/example/trabalho1
-    │   │   ├── config/           # SecurityConfig, OpenApiConfig, AdminBootstrap, encoder BCrypt
+    │   │   ├── ai/               # assistente de IA e os formatos trocados com o modelo
+    │   │   ├── config/           # SecurityConfig, OpenApiConfig, OpenAiConfig, AdminBootstrap, encoder BCrypt
     │   │   ├── controller/       # endpoints REST e documentação Swagger
     │   │   ├── dto/              # objetos de entrada e saída (nenhuma entity é exposta)
     │   │   ├── entity/           # entidades JPA e enum Role
@@ -316,7 +382,8 @@ A suíte cobre as regras de negócio dos services (com mocks), os controllers de
     │   │   └── service/          # regras de negócio
     │   └── resources
     │       ├── application.properties
-    │       └── db/migration/     # migrations do Flyway
+    │       ├── db/migration/     # migrations do Flyway
+    │       └── prompts/          # templates de prompt da IA
     └── test/java/com/example/trabalho1   # testes unitários e de integração
 ```
 
@@ -337,6 +404,10 @@ Os valores padrão estão em `src/main/resources/application.properties`. Para u
 | `APP_ADMIN_SENHA` | `admin123` | Senha do ADMIN criado na inicialização |
 | `APP_ADMIN_NOME` | `Administrador` | Nome do ADMIN criado na inicialização |
 | `APP_CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:4200,http://localhost:5173` | Origens do frontend liberadas no CORS |
+| `OPENAI_API_KEY` | não configurada | Chave da API de IA; sem ela, as indicações respondem 503 |
+| `APP_IA_MODEL_NAME` | `gpt-4o-mini` | Modelo usado nas indicações |
+| `APP_IA_BASE_URL` | `https://api.openai.com/v1` | Endereço de uma API compatível com a da OpenAI (ex.: Ollama) |
+| `APP_IA_LOG` | `true` | Mostra no console o que é enviado e recebido da IA |
 
 ```bash
 SERVER_PORT=8082 JWT_SECRET=troque-por-um-segredo-longo-e-aleatorio-com-32-ou-mais ./mvnw spring-boot:run
@@ -346,7 +417,7 @@ Com `spring-boot:run`, use variáveis de ambiente: propriedades passadas com `-D
 
 ## Frontend
 
-A loja em React que consome esta API está em [`frontend/`](frontend/README.md): catálogo com destaque, filtros e busca, detalhe do jogo com nota média e avaliações, login e cadastro, e um painel de administração (jogos, categorias e desenvolvedoras).
+A loja em React que consome esta API está em [`frontend/`](frontend/README.md): catálogo com destaque, filtros e busca, detalhe do jogo com nota média e avaliações, login e cadastro, indicações por IA, e um painel de administração (jogos, categorias e desenvolvedoras).
 
 | Item | Situação |
 |---|---|

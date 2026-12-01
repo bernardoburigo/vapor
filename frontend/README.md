@@ -43,6 +43,7 @@ Também dá para criar uma conta nova em **Cadastrar**: o cadastro sempre gera u
 |---|---|---|
 | `/` | Todos | Destaque (jogo mais bem avaliado, com ao menos 3 avaliações), filtros por categoria e desenvolvedora, busca, ordenação e paginação. O estado fica na URL |
 | `/jogos/:id` | Todos | Detalhe com nota média e avaliações. Quem está logado avalia, edita e remove a própria avaliação; ADMIN remove qualquer uma |
+| `/para-voce` | Quem está logado | Pede à IA indicações com base nas próprias avaliações e mostra o motivo de cada uma. Precisa da [IA configurada no backend](../README.md#indicações-por-ia) |
 | `/login`, `/cadastro` | Visitantes | Formulários que mostram os erros de validação do backend |
 | `/admin` | Só ADMIN | Abas Jogos, Categorias e Desenvolvedoras, com criar, editar e remover |
 

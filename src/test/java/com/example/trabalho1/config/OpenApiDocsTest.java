@@ -96,6 +96,16 @@ class OpenApiDocsTest {
     }
 
     @Test
+    void indicacoesPorIAExigemTokenEDocumentamIndisponibilidade() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/ia/recomendacoes'].get.tags[0]", is("IA")))
+                .andExpect(jsonPath("$.paths['/api/ia/recomendacoes'].get.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/ia/recomendacoes'].get.responses['422']").exists())
+                .andExpect(jsonPath("$.paths['/api/ia/recomendacoes'].get.responses['503']").exists());
+    }
+
+    @Test
     void respostaDeUsuarioNaDocumentacaoNaoExpoeSenha() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())

@@ -24,7 +24,7 @@ function BuscaDeJogos() {
   }
 
   return (
-    <form onSubmit={buscar} role="search" className="w-full max-w-md flex-1">
+    <form onSubmit={buscar} role="search" className="w-full min-w-48 max-w-md flex-1">
       <input
         type="search"
         value={texto}
@@ -49,6 +49,14 @@ export function Header() {
           <NavLink to="/" end className={({ isActive }) => (isActive ? 'text-ink' : 'text-muted hover:text-ink')}>
             Loja
           </NavLink>
+          {logado && (
+            <NavLink
+              to="/para-voce"
+              className={({ isActive }) => (isActive ? 'text-ink' : 'text-muted hover:text-ink')}
+            >
+              Para você
+            </NavLink>
+          )}
           {isAdmin && (
             <NavLink to="/admin" className={({ isActive }) => (isActive ? 'text-ink' : 'text-muted hover:text-ink')}>
               Admin

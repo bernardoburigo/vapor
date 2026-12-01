@@ -3,6 +3,7 @@ package com.example.trabalho1.repository;
 import java.util.Collection;
 import java.util.List;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,6 +21,10 @@ public interface AvaliacaoRepository extends JpaRepository<Avaliacao, Long> {
     List<Avaliacao> findAllByJogoId(Long jogoId);
 
     List<Avaliacao> findAllByUsuarioId(Long usuarioId);
+
+    /** Avaliações do usuário, das mais recentes para as mais antigas, já com os dados do jogo carregados. */
+    @EntityGraph(attributePaths = {"jogo", "jogo.desenvolvedora", "jogo.categorias"})
+    List<Avaliacao> findHistoricoByUsuarioIdOrderByDataAvaliacaoDesc(Long usuarioId);
 
     /**
      * Nota média e quantidade de avaliações de vários jogos em uma única consulta (evita N+1 nas listagens).
